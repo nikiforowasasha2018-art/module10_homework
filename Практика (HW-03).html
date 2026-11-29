@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Задание 5 - Запрос к API</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f9;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 40px 20px;
+            margin: 0;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: flex-end;
+            background: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        label {
+            font-size: 14px;
+            font-weight: bold;
+            color: #555;
+        }
+
+        input {
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+            width: 150px;
+        }
+
+        button {
+            padding: 9px 20px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        .error-message {
+            color: #d9534f;
+            font-weight: bold;
+            margin-bottom: 20px;
+            min-height: 20px;
+        }
+
+        .result-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            justify-content: center;
+            max-width: 800px;
+        }
+
+        .result-container img {
+            width: 150px;
+            height: 150px;
+            object-fit: cover;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <div class="input-group">
+            <label for="pageInput">номер страницы</label>
+            <input type="text" id="pageInput" placeholder="1-10">
+        </div>
+        <div class="input-group">
+            <label for="limitInput">лимит</label>
+            <input type="text" id="limitInput" placeholder="1-10">
+        </div>
+        <button id="requestBtn">запрос</button>
+    </div>
+
+    <div class="error-message" id="errorMessage"></div>
+    <div class="result-container" id="resultContainer"></div>
+
+    <script>
+        const pageInput = document.getElementById('pageInput');
+        const limitInput = document.getElementById('limitInput');
+        const requestBtn = document.getElementById('requestBtn');
+        const errorMessage = document.getElementById('errorMessage');
+        const resultContainer = document.getElementById('resultContainer');
+
+        function renderImages(data) {
+            resultContainer.innerHTML = '';
+            data.forEach(item => {
+                const img = document.createElement('img');
+                img.src = item.thumbnailUrl;
+                img.alt = item.title;
+                img.title = item.title;
+                resultContainer.appendChild(img);
+            });
+        }
+
+        async function fetchData(page, limit) {
+            try {
+                const url = `https://jsonplaceholder.typicode.com/photos?_page=${page}&_limit=${limit}`;
+                const response = await fetch(url);
+                
+                if (!response.ok) {
+                    throw new Error('Ошибка сети');
+                }
+
+                const data = await response.json();
+                
+                renderImages(data);
+                localStorage.setItem('savedImages', JSON.stringify(data));
+                errorMessage.textContent = ''; 
+            } catch (error) {
+                errorMessage.textContent = 'Произошла ошибка при загрузке данных';
+                console.error(error);
+            }
+        }
+
+        requestBtn.addEventListener('click', () => {
+            const pageValue = pageInput.value.trim();
+            const limitValue = limitInput.value.trim();
+            
+            const page = Number(pageValue);
+            const limit = Number(limitValue);
+
+            const isPageValid = pageValue !== '' && !isNaN(page) && page >= 1 && page <= 10;
+            const isLimitValid = limitValue !== '' && !isNaN(limit) && limit >= 1 && limit <= 10;
+
+            if (!isPageValid && !isLimitValid) {
+                errorMessage.textContent = 'Номер страницы и лимит вне диапазона от 1 до 10';
+                resultContainer.innerHTML = '';
+                return;
+            } 
+            
+            if (!isPageValid) {
+                errorMessage.textContent = 'Номер страницы вне диапазона от 1 до 10';
+                resultContainer.innerHTML = '';
+                return;
+            }
+
+            if (!isLimitValid) {
+                errorMessage.textContent = 'Лимит вне диапазона от 1 до 10';
+                resultContainer.innerHTML = '';
+                return;
+            }
+
+            errorMessage.textContent = '';
+            fetchData(page, limit);
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const savedData = localStorage.getItem('savedImages');
+            if (savedData) {
+                try {
+                    const parsedData = JSON.parse(savedData);
+                    renderImages(parsedData);
+                } catch (e) {
+                    console.error('Ошибка при чтении localStorage', e);
+                }
+            }
+        });
+    </script>
+
+</body>
+</html>
