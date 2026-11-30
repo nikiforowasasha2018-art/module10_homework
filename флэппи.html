@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Bird (ООП)</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body {
+            background-color: #4ec0ca;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        .game-container {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .score-board {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            color: white;
+            text-shadow: 2px 2px 0 #000;
+            font-size: 32px;
+            font-weight: bold;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .best-score {
+            font-size: 18px;
+            color: #f1c40f;
+        }
+
+        canvas {
+            background-color: #4ec0ca;
+            border: 4px solid #533a2b;
+            border-radius: 8px;
+            box-shadow: 0 8px 0 #533a2b;
+            cursor: pointer;
+            display: block;
+        }
+
+        #restartBtn {
+            position: absolute;
+            top: 60%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 15px 40px;
+            font-family: inherit;
+            font-size: 24px;
+            font-weight: bold;
+            color: #fff;
+            background-color: #e65a4f;
+            border: 4px solid #533a2b;
+            border-radius: 10px;
+            box-shadow: 0 6px 0 #533a2b;
+            cursor: pointer;
+            display: none;
+            z-index: 20;
+        }
+
+        #restartBtn:active {
+            transform: translate(-50%, calc(-50% + 6px));
+            box-shadow: 0 0 0 #533a2b;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div class="score-board">
+            <div id="currentScore">0</div>
+            <div class="best-score" id="bestScoreContainer" style="display: none;">Best: <span id="bestScore">0</span></div>
+        </div>
+        <canvas id="game" width="400" height="600"></canvas>
+        <button id="restartBtn">RESTART</button>
+    </div>
+
+    <script>
+        class Config {
+            actionKey = 'Space'
+            fps = 60
+            gravitation = 1800
+            levelUpAcceleration = 50
+
+            bird = {
+                startX: 50,
+                flapSpeed: 450,
+                rotationSpeed: 8,
+                width: 34,
+                height: 26,
+                animationSpeed: 0.1,
+            }
+
+            tubes = {
+                speed: 150,
+                borderOffset: 60,
+                spaceMin: 150,
+                spaceMax: 200,
+                minDistance: 180,
+                maxDistance: 250,
+                width: 53,
+            }
+        }
+
+        class PhysicsEngine {
+            constructor(config) {
+                this.gravitation = config.gravitation;
+            }
+            update(entity, delta) {
+                entity._fallingSpeed += this.gravitation * delta;
+                entity.y += entity._fallingSpeed * delta;
+            }
+        }
+
+        class DrawEngine {
+            constructor(ctx) {
+                this.ctx = ctx;
+            }
+            clear() {
+                this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+            }
+            rotate({ x, y, angle }) {
+                this.ctx.save();
+                this.ctx.translate(x, y);
+                this.ctx.rotate(angle);
+                this.ctx.translate(-x, -y);
+            }
+            reset() {
+                this.ctx.restore();
+            }
+            drawBird(x, y, width, height, angle) {
+                const ctx = this.ctx;
+                ctx.save();
+                ctx.translate(x + width / 2, y + height / 2);
+                ctx.rotate(angle);
+                
+                ctx.fillStyle = '#f4d03f';
+                ctx.fillRect(-width / 2, -height / 2, width, height);
+                
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(width / 4, -height / 4, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(width / 4 + 2, -height / 4, 2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#e67e22';
+                ctx.fillRect(width / 2 - 5, -5, 10, 10);
+                
+                ctx.restore();
+            }
+            drawTube(x, y, width, height) {
+                const ctx = this.ctx;
+                ctx.fillStyle = '#73bf2e';
+                ctx.strokeStyle = '#533a2b';
+                ctx.lineWidth = 4;
+                ctx.fillRect(x, y, width, height);
+                ctx.strokeRect(x, y, width, height);
+            }
+        }
+
+        class Entity {
+            constructor(params) {
+                this.x = params.x || 0;
+                this.y = params.y || 0;
+                this.width = params.width || 0;
+                this.height = params.height || 0;
+                this.scene = params.scene;
+                this._game = params.game;
+                this._drawEngine = params.drawEngine;
+            }
+            get bounds() {
+                return {
+                    top: this.y,
+                    bottom: this.y + this.height,
+                    left: this.x,
+                    right: this.x + this.width
+                };
+            }
+        }
+
+        class Bird extends Entity {
+            _fallingSpeed = 0
+            _angle = 0
+
+            constructor(params) {
+                super(params)
+                this._physicsEngine = params.physicsEngine
+                this._flapSpeed = params.flapSpeed
+                this._rotationSpeed = params.rotationSpeed
+            }
+
+            update(delta) {
+                this._physicsEngine.update(this, delta)
+                this._angle = Math.min(Math.max(this._rotationSpeed * this._fallingSpeed / this.scene.height, -1.5), 1.5)
+
+                if (this.y < 0) {
+                    this.y = 0
+                }
+
+                if (this.y + this.height >= this.scene.height) {
+                    this._game.gameOver()
+                }
+            }
+
+            draw() {
+                this._drawEngine.drawBird(this.x, this.y, this.width, this.height, this._angle)
+            }
+
+            flap() {
+                this._fallingSpeed = -this._flapSpeed
+            }
+        }
+
+        class Tube extends Entity {
+            constructor(params) {
+                super(params);
+                this.space = params.space;
+                this.passed = false;
+            }
+            update(delta, speed) {
+                this.x -= speed * delta;
+            }
+            draw() {
+                this._drawEngine.drawTube(this.x, 0, this.width, this.height);
+                this._drawEngine.drawTube(this.x, this.height + this.space, this.width, this.scene.height - this.height - this.space);
+            }
+        }
+
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('game');
+                this.ctx = this.canvas.getContext('2d');
+                this.width = this.canvas.width;
+                this.height = this.canvas.height;
+
+                this.currentScoreEl = document.getElementById('currentScore');
+                this.bestScoreEl = document.getElementById('bestScore');
+                this.bestScoreContainer = document.getElementById('bestScoreContainer');
+                this.restartBtn = document.getElementById('restartBtn');
+
+                this.bestScore = parseInt(localStorage.getItem('flappyBestScore')) || 0;
+                if (this.bestScore > 0) {
+                    this.bestScoreEl.textContent = this.bestScore;
+                    this.bestScoreContainer.style.display = 'block';
+                }
+
+                this.drawEngine = new DrawEngine(this.ctx);
+                this.physicsEngine = new PhysicsEngine(config);
+
+                this.isPlaying = false;
+                this.isGameOver = false;
+                this.score = 0;
+                this.lastTime = 0;
+                this.spawnTimer = 0;
+
+                this.init();
+                this.bindEvents();
+                this.loop(0);
+            }
+
+            init() {
+                this.bird = new Bird({
+                    scene: { width: this.width, height: this.height },
+                    game: this,
+                    x: config.bird.startX,
+                    y: this.height / 2 - config.bird.height / 2,
+                    width: config.bird.width,
+                    height: config.bird.height,
+                    drawEngine: this.drawEngine,
+                    physicsEngine: this.physicsEngine,
+                    flapSpeed: config.bird.flapSpeed,
+                    rotationSpeed: config.bird.rotationSpeed
+                });
+
+                this.tubes = [];
+                this.score = 0;
+                this.currentScoreEl.textContent = this.score;
+            }
+
+            bindEvents() {
+                const action = (e) => {
+                    if (e.type === 'keydown' && e.code !== config.actionKey) return;
+                    if (e.type === 'mousedown' || e.type === 'touchstart') e.preventDefault();
+
+                    if (!this.isPlaying && !this.isGameOver) {
+                        this.start();
+                    } else if (this.isPlaying) {
+                        this.bird.flap();
+                    }
+                };
+
+                this.canvas.addEventListener('mousedown', action);
+                this.canvas.addEventListener('touchstart', action, { passive: false });
+                document.addEventListener('keydown', action);
+
+                this.restartBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.restartBtn.style.display = 'none';
+                    this.isGameOver = false;
+                    this.start();
+                });
+            }
+
+            start() {
+                this.init();
+                this.isPlaying = true;
+                this.isGameOver = false;
+                this.lastTime = performance.now();
+                this.spawnTimer = 0;
+                this.spawnTube();
+            }
+
+            spawnTube() {
+                const minTop = config.tubes.borderOffset;
+                const maxTop = this.height - config.tubes.spaceMax - config.tubes.borderOffset;
+                const topHeight = Math.floor(Math.random() * (maxTop - minTop + 1)) + minTop;
+                const space = Math.floor(Math.random() * (config.tubes.spaceMax - config.tubes.spaceMin + 1)) + config.tubes.spaceMin;
+
+                this.tubes.push(new Tube({
+                    scene: { width: this.width, height: this.height },
+                    game: this,
+                    x: this.width,
+                    y: 0,
+                    height: topHeight,
+                    space: space,
+                    width: config.tubes.width,
+                    drawEngine: this.drawEngine
+                }));
+            }
+
+            loop(timestamp) {
+                if (!this.lastTime) this.lastTime = timestamp;
+                const delta = Math.min((timestamp - this.lastTime) / 1000, 0.1);
+                this.lastTime = timestamp;
+
+                this.update(delta);
+                this.draw();
+
+                requestAnimationFrame((time) => this.loop(time));
+            }
+
+            update(delta) {
+                if (!this.isPlaying) return;
+
+                this.bird.update(delta);
+
+                this.spawnTimer += delta;
+                if (this.spawnTimer >= 1.5) {
+                    this.spawnTimer = 0;
+                    this.spawnTube();
+                }
+
+                for (let i = this.tubes.length - 1; i >= 0; i--) {
+                    const tube = this.tubes[i];
+                    tube.update(delta, config.tubes.speed);
+
+                    if (!tube.passed && this.bird.x > tube.x + tube.width) {
+                        tube.passed = true;
+                        this.score++;
+                        this.currentScoreEl.textContent = this.score;
+                    }
+
+                    const b = this.bird.bounds;
+                    const hitTop = b.right > tube.x && b.left < tube.x + tube.width && b.top < tube.height;
+                    const hitBottom = b.right > tube.x && b.left < tube.x + tube.width && b.bottom > tube.height + tube.space;
+
+                    if (hitTop || hitBottom) {
+                        this.gameOver();
+                    }
+
+                    if (tube.x + tube.width < 0) {
+                        this.tubes.splice(i, 1);
+                    }
+                }
+            }
+
+            draw() {
+                this.drawEngine.clear();
+                this.tubes.forEach(tube => tube.draw());
+                if (this.bird) this.bird.draw();
+            }
+
+            gameOver() {
+                if (!this.isPlaying) return;
+                this.isPlaying = false;
+                this.isGameOver = true;
+
+                if (this.score > this.bestScore) {
+                    this.bestScore = this.score;
+                    localStorage.setItem('flappyBestScore', this.bestScore);
+                    this.bestScoreEl.textContent = this.bestScore;
+                    this.bestScoreContainer.style.display = 'block';
+                }
+
+                this.restartBtn.style.display = 'block';
+            }
+        }
+
+        const config = new Config();
+        new Game();
+    </script>
+</body>
+</html>
